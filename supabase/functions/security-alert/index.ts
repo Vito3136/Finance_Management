@@ -15,7 +15,22 @@ serve(async (req) => {
   }
 
   try {
-    const { attemptedEmail, failedCount, isLocked, userAgent, timestamp } = await req.json();
+    const body = await req.json();
+
+    // I dati arrivano da un client non autenticato: limita la lunghezza ed esegui
+    // l'escape HTML prima di inserirli nell'email, così nessuno può iniettare
+    // link o contenuti arbitrari nel messaggio di allerta.
+    const escapeHtml = (value: unknown, maxLen: number): string =>
+      String(value ?? "")
+        .slice(0, maxLen)
+        .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+
+    const attemptedEmail = escapeHtml(body?.attemptedEmail, 254);
+    const userAgent = escapeHtml(body?.userAgent, 400);
+    const failedCount = Math.min(Math.max(parseInt(String(body?.failedCount ?? 1), 10) || 1, 1), 99);
+    const isLocked = body?.isLocked === true;
+    const parsedTs = body?.timestamp ? new Date(String(body.timestamp)) : null;
+    const timestamp = parsedTs && !isNaN(parsedTs.getTime()) ? parsedTs.toISOString() : null;
 
     const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
     if (!RESEND_API_KEY) {

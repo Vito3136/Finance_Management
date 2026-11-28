@@ -15,7 +15,7 @@
 
 1. **Gestione Spese (Expense Management Mode):** Tracking salary credits, supplementary incomes, day-to-day categorized expenses, automated FIFO budget allocation (handled vs. unhandled expenses), cumulative savings tracking, and historical career salary growth (RAL - *Retribuzione Annua Lorda*).
 2. **Gestione Investimenti (Investment Management Mode):** Tracking incoming bank transfers to brokerage/investment accounts, asset allocations (ETFs, stocks, funds), portfolio movements (fees, dividends, interest), highlighted yield metrics, and available liquidity.
-3. **Advanced Biometric Security:** Native Apple Face ID / Touch ID login powered by the WebAuthn Platform Authenticator combined with Web Crypto AES-GCM-256 local encrypted credential vaults.
+3. **Advanced Biometric Security:** Native Apple Face ID / Touch ID login powered by **passkeys (WebAuthn) verified server-side by Supabase Auth**. No password, key or token is ever stored on the device for Face ID.
 4. **Active Threat Mitigation:** Real-time 24-hour lockout mechanism on brute-force attempts and automated security alert dispatching to the owner via Supabase Edge Functions and the Resend API.
 5. **Full Offline & Demo Simulation:** Complete in-memory mock database with an embedded query builder replicating Supabase behavior for zero-backend offline evaluation.
 6. **Bilingual Internationalization (i18n):** Real-time client-side switching between Italian (`it`) and English (`en`).
@@ -31,13 +31,13 @@ graph TD
     subgraph Client Application ["Client Layer (ES Modules)"]
         UI --> Main["js/main.js (Core Controller & State Machine)"]
         Main --> I18n["js/translations.js (Bilingual Dictionary)"]
-        Main --> FaceID["js/faceid.js (WebAuthn & AES-GCM-256)"]
+        Main --> FaceID["js/faceid.js (Passkey / WebAuthn ceremonies)"]
         Main --> Demo["js/demo_data.js (In-Memory Mock DB & Query Builder)"]
         Main --> SWReg["sw.js (Service Worker & Cache Storage)"]
     end
 
     subgraph Backend Infrastructure ["Cloud & Backend Services (Supabase)"]
-        Main -->|Supabase JS v2 Client| Auth["Supabase Auth (JWT & Session Management)"]
+        Main -->|Supabase JS 2.119.2 Client| Auth["Supabase Auth (JWT, Sessions & Passkey verification)"]
         Main -->|PostgREST + RLS| DB[(PostgreSQL Database)]
         Main -->|Edge Function Invocation| EdgeFunc["Edge Function: security-alert (Deno)"]
         EdgeFunc -->|REST API| Resend["Resend API (Email Alerts)"]
@@ -58,14 +58,19 @@ Finance_Management/
 │   └── style.css                        # Complete iOS Design System, Dark/Light modes, animations
 ├── js/
 │   ├── main.js                          # Core application logic, event orchestrator, state management
-│   ├── faceid.js                        # WebAuthn Face ID / Touch ID enrollment and AES-GCM crypto
+│   ├── faceid.js                        # Face ID via Supabase passkeys (WebAuthn ceremonies, no stored secrets)
 │   ├── translations.js                  # Internationalization dictionary (Italian & English)
 │   └── demo_data.js                     # Mock fixtures and in-memory Supabase Query Builder
+├── vendor/                              # Pinned third-party libraries served same-origin (see vendor/README.md)
+│   ├── supabase-js-2.119.2/
+│   ├── chart.js-4.6.2/
+│   └── phosphor-icons-2.1.2/
 └── supabase/
     ├── expense_suggestions.sql          # DDL & RLS policy for expense suggestions
     ├── movement_suggestions.sql         # DDL & RLS policy for investment movement suggestions
     ├── ral_history.sql                  # DDL & RLS policy for gross salary increases history
     ├── security_logs.sql                # DDL & RLS policy for intrusion/lockout tracking
+    ├── security_checks.sql              # Read-only RLS / access audit queries + global logout statement
     └── functions/
         └── security-alert/
             └── index.ts                 # Deno serverless edge function for security email alerts
@@ -128,13 +133,16 @@ Finance_Management/
   - Supabase Transparent Proxy: Automatic routing of DB queries to `createDemoQueryBuilder` when `state.isDemo` is active.
 
 ### 4.4. `js/faceid.js`
-- **Role:** Cryptographic WebAuthn wrapper for passwordless biometric authentication.
-- **Protocol & Cryptography:**
-  - Utilizes `navigator.credentials.create` with `authenticatorAttachment: "platform"` (Face ID, Touch ID, Windows Hello).
-  - Uses `crypto.subtle` PBKDF2 (100,000 iterations of SHA-256) on the credential identifier to derive an encryption key.
-  - Encrypts the user's Supabase credentials locally using AES-GCM (256-bit key, 96-bit random IV, 128-bit random salt).
-  - Stores only the ciphertext and public credential ID in `localStorage`.
-  - Upon authentication, hardware biometrics unlocks the WebAuthn assertion, which is then used to decrypt credentials and sign in to Supabase silently.
+- **Role:** Face ID / Touch ID sign-in using **Supabase Auth passkeys** (beta API, `auth.passkey.*`, enabled with `auth: { experimental: { passkey: true } }`).
+- **Security model:**
+  - The private key lives in the iCloud Keychain (Secure Enclave); Supabase stores only the public key.
+  - Challenges are generated, stored (single use, 5-minute expiry) and verified by Supabase Auth. A successful verification returns a regular, revocable Supabase session — exactly like `signInWithPassword`.
+  - Discoverable credentials: no email and no `allowCredentials` are needed; iOS offers the site's passkey.
+  - The client forces `userVerification: "required"` and `authenticatorAttachment: "platform"`.
+  - The only local value is `faceid_hint` (`"1"` or absent): a non-secret UI hint that shows the login button. It is re-synced from the server (`auth.passkey.list()`) after every sign-in, so Safari and the Home Screen PWA (separate storage on iOS) converge after one login.
+- **iOS gesture handling:** WebAuthn options are fetched ahead of time (`prepareFaceIdSignIn` / `prepareFaceIdRegistration`) and refreshed every 3.5 minutes and on `visibilitychange`, so the tap calls `navigator.credentials.get/create` immediately and Safari opens Face ID without losing user activation.
+- **Migration:** on startup `migrateLegacyFaceId()` deletes the legacy keys `faceid_cred_id`, `faceid_bundle`, `faceid_email` (old encrypted-password vault) and the next password login shows the re-enrolment prompt.
+- See section 10 for the full flow and setup.
 
 ### 4.5. `js/demo_data.js`
 - **Role:** Complete mock environment allowing fully functional local testing without network connectivity or a Supabase backend.
@@ -147,7 +155,7 @@ Finance_Management/
 
 ### 4.7. `sw.js`
 - **Role:** Progressive Web App Service Worker.
-- **Strategy:** Network-First with automatic Cache Fallback.
+- **Strategy:** Network-First with automatic Cache Fallback, **only for same-origin `GET` requests** (app shell and `vendor/`). Supabase API calls (data, auth, passkeys) bypass the service worker cache entirely, so authenticated financial data is never written to Cache Storage.
 - **Lifecycle:** Calls `self.skipWaiting()` on install and `self.clients.claim()` on activate with automatic cache purging of obsolete version tags.
 
 ---
@@ -378,12 +386,12 @@ const state = {
 When releasing updates:
 1. Increment the query parameter version across scripts and stylesheets in `index.html`:
    ```html
-   <link rel="stylesheet" href="./css/style.css?v=55">
-   <script src="./js/main.js?v=55" type="module"></script>
+   <link rel="stylesheet" href="./css/style.css?v=56">
+   <script src="./js/main.js?v=56" type="module"></script>
    ```
 2. Increment the cache identifier in `sw.js`:
    ```javascript
-   const CACHE_NAME = 'finance-app-v55';
+   const CACHE_NAME = 'finance-app-v56';
    ```
 3. Commit and push changes to `main`. The service worker will automatically fetch the new version, purge old cache stores on activate, and claim clients.
 
@@ -392,7 +400,59 @@ When releasing updates:
 ## 9. Security & Access Rules for LLMs / Collaborators
 
 1. **Owner Data Privacy:** Maintain strict user data privacy. Never log, hardcode, or disclose administrator email addresses, passwords, or personal credentials.
-2. **Face ID Integrity:** Never bypass or alter the Web Crypto encryption parameters in `js/faceid.js`.
+2. **Face ID Integrity:** Never store passwords, tokens or keys on the device for biometric login. Face ID must always go through a server-verified passkey ceremony (`js/faceid.js`). Never put the Supabase service role key (or any other secret) in client code or in the repository.
+5. **No external scripts:** Third-party code is served from `vendor/` with pinned versions. Do not add CDN `<script>`/`<link>` tags; the Content-Security-Policy in `index.html` (`script-src 'self'`) will block them.
 3. **Preserve Demo Mode:** Any modification to database queries must also be mirrored in `js/demo_data.js` so offline demonstration functionality never breaks.
 4. **Bilingual Requirement:** Every new UI string must be registered in both `it` and `en` blocks in `js/translations.js`.
 
+
+---
+
+## 10. Face ID with Server-Verified Passkeys
+
+### 10.1. Flow
+
+```mermaid
+sequenceDiagram
+    participant U as User (iPhone)
+    participant App as PWA (js/faceid.js)
+    participant iOS as iCloud Keychain / Face ID
+    participant SA as Supabase Auth
+
+    Note over App,SA: Enrolment (user already signed in with password)
+    App->>SA: passkey.startRegistration() (prefetched)
+    SA-->>App: challenge_id + creation options
+    U->>App: Tap "Attiva Face ID" / menu toggle
+    App->>iOS: navigator.credentials.create()
+    iOS-->>App: attestation (public key)
+    App->>SA: passkey.verifyRegistration()
+    SA-->>App: passkey stored server-side
+
+    Note over App,SA: Sign-in (no session)
+    App->>SA: passkey.startAuthentication() (prefetched on login screen)
+    SA-->>App: challenge_id + request options (no allowCredentials)
+    U->>App: Tap "Accedi con Face ID"
+    App->>iOS: navigator.credentials.get()
+    iOS-->>App: signed assertion
+    App->>SA: passkey.verifyAuthentication()
+    SA-->>App: Supabase session (revocable)
+```
+
+### 10.2. UX rules
+- **Login button** is shown when the device has a platform authenticator and `faceid_hint` is set.
+- **Post-login prompt** (`#faceid-setup-modal`) appears after a password login when the server reports **no passkey** for the account (and the user has not tapped "Non ora" in this session). After the migration it shows the re-enrolment text (`faceid_modal_desc_reenroll`).
+- **Menu toggle** reflects the server state. Enabling it registers a passkey (no password prompt). Disabling it deletes **all** passkeys of the account on the server.
+- If sign-in returns `webauthn_credential_not_found`, the app calls `PublicKeyCredential.signalUnknownCredential()` (where supported) so iOS removes the orphaned passkey, and hides the button.
+- Passkey sign-in is exempt from the password lockout (section 6.5), as before.
+
+### 10.3. Supabase configuration (Dashboard → Authentication → Passkeys)
+- **Enable passkeys.**
+- **RP ID:** `vito3136.github.io` — bare host, no scheme or path. Changing it later invalidates every passkey.
+- **Allowed origins:** `https://vito3136.github.io` (add `http://localhost:<port>` only for local testing).
+- Passkeys are an experimental Supabase Auth feature (beta since May 2026). Passkey sign-in is `aal1` (it does not count as MFA).
+
+### 10.4. Known limitation: shared origin
+GitHub Pages serves every project of the account from the same origin `https://vito3136.github.io`. Any other project published there can read this app's `localStorage` (including the Supabase session) and can start WebAuthn ceremonies for the same RP ID. A dedicated custom domain would isolate the app, but passkeys are bound to the RP ID: moving domain requires re-enrolling Face ID.
+
+### 10.5. Content-Security-Policy
+Set via `<meta http-equiv="Content-Security-Policy">` in `index.html` (GitHub Pages cannot set headers): scripts, fonts and styles from `'self'` only (`'unsafe-inline'` allowed for styles because of inline `style=""` attributes), network only to the Supabase project. `frame-ancestors` cannot be set via `<meta>`.

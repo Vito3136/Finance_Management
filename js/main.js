@@ -1,6 +1,13 @@
 import { translations } from './translations.js';
 import { getInitialDemoData, createDemoQueryBuilder } from './demo_data.js';
-import { isFaceIdAvailable, isFaceIdEnrolled, registerFaceId, authenticateWithFaceId, removeFaceId } from './faceid.js';
+import {
+    isFaceIdAvailable, hasFaceIdHint, migrateLegacyFaceId, needsReenrollNotice, clearReenrollNotice,
+    syncFaceIdStatus, prepareFaceIdSignIn, signInWithFaceId,
+    prepareFaceIdRegistration, registerFaceId, removeAllFaceIds, forgetPreparedFaceIdOptions
+} from './faceid.js';
+
+// Rimuove subito eventuali dati della vecchia implementazione di Face ID (password cifrata).
+migrateLegacyFaceId();
 
 // --- SUPABASE CONFIGURATION ---
 // INSERISCI QUI LE TUE CHIAVI (Puoi trovarle in Project Settings -> API su Supabase)
@@ -8,7 +15,9 @@ const SUPABASE_URL = 'https://hcvktcdrgrsnmxqtvfeg.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhjdmt0Y2RyZ3Jzbm14cXR2ZmVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1NjkwNTYsImV4cCI6MjA5ODE0NTA1Nn0.Mj-xmxF6zTXxquVhVyPYkM45gb5R8sw_ftmKy7Oo7e0';
 
 // Inizializza il client Supabase con intercettazione per la modalità Demo
-const rawSupabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const rawSupabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { experimental: { passkey: true } }
+});
 const supabase = {
     auth: rawSupabase.auth,
     from(table) {
@@ -589,21 +598,61 @@ function checkAndShowSecurityAlert() {
     }
 }
 
-async function updateFaceIdUI() {
+// Stato di Face ID letto dal server (null = non ancora noto)
+let faceIdEnrolledOnServer = null;
+let faceIdOptionsRefreshTimer = null;
+
+function isLoginScreenVisible() {
+    return DOM.loginScreen && DOM.loginScreen.classList.contains('active');
+}
+
+// Tiene pronte le opzioni WebAuthn, così al tocco Safari apre subito Face ID
+function prefetchFaceIdOptions() {
+    if (state.isDemo) return;
+    if (isLoginScreenVisible() && hasFaceIdHint()) {
+        prepareFaceIdSignIn(rawSupabase.auth).catch(err => console.warn('Face ID: opzioni di accesso non disponibili', err));
+    } else if (state.user && faceIdEnrolledOnServer === false) {
+        prepareFaceIdRegistration(rawSupabase.auth).catch(err => console.warn('Face ID: opzioni di registrazione non disponibili', err));
+    }
+}
+
+function startFaceIdOptionsRefresh() {
+    if (faceIdOptionsRefreshTimer) return;
+    // Le challenge di Supabase scadono dopo 5 minuti
+    faceIdOptionsRefreshTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') prefetchFaceIdOptions();
+    }, 3.5 * 60 * 1000);
+}
+
+async function updateFaceIdUI({ syncWithServer = false } = {}) {
     const isAvail = await isFaceIdAvailable();
-    const isEnrolled = isFaceIdEnrolled();
+    const isRealUser = !!state.user && !state.isDemo;
+
+    if (isAvail && isRealUser && (syncWithServer || faceIdEnrolledOnServer === null)) {
+        try {
+            faceIdEnrolledOnServer = await syncFaceIdStatus(rawSupabase.auth);
+        } catch (err) {
+            console.warn('Face ID: impossibile leggere lo stato dal server', err);
+        }
+    }
 
     if (DOM.faceIdLoginBtn) {
-        DOM.faceIdLoginBtn.style.display = (isAvail && isEnrolled) ? 'flex' : 'none';
+        DOM.faceIdLoginBtn.style.display = (isAvail && hasFaceIdHint() && !state.isDemo) ? 'flex' : 'none';
     }
 
     if (DOM.faceIdMenuItem) {
-        DOM.faceIdMenuItem.style.display = isAvail ? 'flex' : 'none';
+        DOM.faceIdMenuItem.style.display = (isAvail && isRealUser) ? 'flex' : 'none';
     }
 
     if (DOM.faceIdToggle) {
-        DOM.faceIdToggle.checked = isEnrolled;
+        DOM.faceIdToggle.checked = isRealUser && faceIdEnrolledOnServer === true;
     }
+
+    if (isAvail) {
+        prefetchFaceIdOptions();
+        startFaceIdOptionsRefresh();
+    }
+    return isAvail;
 }
 
 function showLoginScreen() {
@@ -614,6 +663,8 @@ function showLoginScreen() {
         document.getElementById('email').removeAttribute('disabled');
         document.getElementById('password').removeAttribute('disabled');
     }
+    faceIdEnrolledOnServer = null;
+    forgetPreparedFaceIdOptions();
     DOM.loginScreen.classList.add('active');
     updateFaceIdUI();
 }
@@ -746,27 +797,40 @@ function setupEventListeners() {
     if (DOM.faceIdToggle) {
         DOM.faceIdToggle.addEventListener('change', async (e) => {
             if (navigator.vibrate) navigator.vibrate(30);
-            if (!e.target.checked) {
-                removeFaceId();
-                await updateFaceIdUI();
-                alert(t('alert_faceid_disabled'));
+            const toggle = e.target;
+            if (!state.user || state.isDemo) {
+                toggle.checked = false;
+                return;
+            }
+            if (!toggle.checked) {
+                if (!confirm(t('confirm_faceid_disable'))) {
+                    toggle.checked = true;
+                    return;
+                }
+                try {
+                    await removeAllFaceIds(rawSupabase.auth);
+                    faceIdEnrolledOnServer = false;
+                    await updateFaceIdUI();
+                    alert(t('alert_faceid_disabled'));
+                } catch (err) {
+                    console.error("Face ID disable error:", err);
+                    toggle.checked = true;
+                    alert(t('alert_faceid_failed'));
+                }
             } else {
-                const promptMsg = state.currentLanguage === 'en' 
-                    ? 'Enter your current password to enable Face ID on this device:' 
-                    : 'Inserisci la tua password attuale per attivare Face ID su questo dispositivo:';
-                const pwd = prompt(promptMsg);
-                if (pwd && state.user && state.user.email) {
-                    try {
-                        await registerFaceId(state.user.email, pwd);
-                        await updateFaceIdUI();
-                        alert(t('alert_faceid_enabled'));
-                    } catch (err) {
-                        console.error("Face ID toggle enable error:", err);
-                        e.target.checked = false;
+                // Nessuna password richiesta: l'utente è già autenticato e Supabase verifica la passkey
+                try {
+                    await registerFaceId(rawSupabase.auth);
+                    faceIdEnrolledOnServer = true;
+                    await updateFaceIdUI();
+                    alert(t('alert_faceid_enabled'));
+                } catch (err) {
+                    console.error("Face ID toggle enable error:", err);
+                    toggle.checked = false;
+                    prefetchFaceIdOptions();
+                    if (err && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
                         alert(t('alert_faceid_failed'));
                     }
-                } else {
-                    e.target.checked = false;
                 }
             }
         });
@@ -1002,6 +1066,10 @@ function setupEventListeners() {
         if (document.visibilityState === 'visible' && state.user && !state.isDemo) {
             await checkSession();
         }
+        if (document.visibilityState === 'visible') {
+            // Rinnova le opzioni Face ID se l'app è rimasta in background (challenge di 5 minuti)
+            prefetchFaceIdOptions();
+        }
     });
 
     // REAL Login Form Submit with Supabase
@@ -1122,13 +1190,19 @@ function setupEventListeners() {
             checkAndShowSecurityAlert();
 
             // Proponi l'attivazione di Face ID se supportato e non ancora configurato
+            // (lo stato è letto dal server, non dal dispositivo)
             try {
-                const isAvail = await isFaceIdAvailable();
-                const isEnrolled = isFaceIdEnrolled();
+                const isAvail = await updateFaceIdUI({ syncWithServer: true });
                 const dismissed = sessionStorage.getItem('faceid_prompt_dismissed');
 
-                if (isAvail && !isEnrolled && !dismissed && DOM.faceIdSetupModal) {
-                    pendingFaceIdEnrollment = { email, password };
+                if (isAvail && faceIdEnrolledOnServer === false && !dismissed && DOM.faceIdSetupModal) {
+                    const descEl = DOM.faceIdSetupModal.querySelector('[data-i18n="faceid_modal_desc"], [data-i18n="faceid_modal_desc_reenroll"]');
+                    if (descEl) {
+                        const key = needsReenrollNotice() ? 'faceid_modal_desc_reenroll' : 'faceid_modal_desc';
+                        descEl.setAttribute('data-i18n', key);
+                        descEl.textContent = t(key);
+                    }
+                    pendingFaceIdEnrollment = true;
                     DOM.faceIdSetupModal.classList.add('active');
                 }
             } catch (faceIdCheckErr) {
@@ -1164,9 +1238,11 @@ function setupEventListeners() {
             DOM.faceIdLoginBtn.innerHTML = t('btn_signing_in');
 
             try {
-                const creds = await authenticateWithFaceId();
-                if (!creds || !creds.email || !creds.password) {
-                    throw new Error("Credenziali biometriche non valide.");
+                // Passkey verificata da Supabase Auth: restituisce direttamente una sessione.
+                // Va chiamata subito nel gestore del tocco (le opzioni sono già pronte).
+                const data = await signInWithFaceId(rawSupabase.auth);
+                if (!data || !data.session || !data.user) {
+                    throw new Error("Sessione non ricevuta.");
                 }
 
                 // Ensure demo mode is off for real login
@@ -1174,18 +1250,6 @@ function setupEventListeners() {
                 state.demoData = null;
                 if (DOM.demoBadge) DOM.demoBadge.style.display = 'none';
                 applyLanguage(state.currentLanguage);
-
-                const { data, error } = await supabase.auth.signInWithPassword({
-                    email: creds.email,
-                    password: creds.password
-                });
-
-                if (error) {
-                    DOM.loginError.textContent = error.message;
-                    DOM.loginError.style.display = 'block';
-                    resetFaceIdLoginBtn();
-                    return;
-                }
 
                 // Login successo con Face ID - Reset eventuale blocco password
                 clearSecurityLockout();
@@ -1199,6 +1263,8 @@ function setupEventListeners() {
                 updateLastActivity();
                 DOM.loginScreen.classList.remove('active');
                 resetFaceIdLoginBtn();
+                faceIdEnrolledOnServer = true;
+                updateFaceIdUI();
 
                 window.scrollTo(0, 0);
 
@@ -1224,7 +1290,16 @@ function setupEventListeners() {
                 console.warn("Face ID login issue:", err);
                 resetFaceIdLoginBtn();
 
-                if (err && err.name !== 'NotAllowedError') {
+                const code = err && err.code;
+                if (code === 'webauthn_credential_not_found') {
+                    // Passkey non più valida sul server: nascondi il pulsante
+                    await updateFaceIdUI();
+                    DOM.loginError.textContent = t('alert_faceid_not_found');
+                    DOM.loginError.style.display = 'block';
+                } else if (code === 'webauthn_challenge_expired') {
+                    DOM.loginError.textContent = t('alert_faceid_retry');
+                    DOM.loginError.style.display = 'block';
+                } else if (err && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
                     DOM.loginError.textContent = t('alert_faceid_failed');
                     DOM.loginError.style.display = 'block';
                 }
@@ -1238,13 +1313,17 @@ function setupEventListeners() {
             if (!pendingFaceIdEnrollment) return;
             try {
                 DOM.enableFaceIdBtn.disabled = true;
-                await registerFaceId(pendingFaceIdEnrollment.email, pendingFaceIdEnrollment.password);
+                await registerFaceId(rawSupabase.auth);
+                faceIdEnrolledOnServer = true;
                 if (DOM.faceIdSetupModal) DOM.faceIdSetupModal.classList.remove('active');
                 await updateFaceIdUI();
                 alert(t('alert_faceid_enabled'));
             } catch (err) {
                 console.error("Face ID enrollment error:", err);
-                alert(t('alert_faceid_failed'));
+                prefetchFaceIdOptions();
+                if (err && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
+                    alert(t('alert_faceid_failed'));
+                }
             } finally {
                 DOM.enableFaceIdBtn.disabled = false;
                 pendingFaceIdEnrollment = null;
@@ -1255,6 +1334,7 @@ function setupEventListeners() {
     if (DOM.skipFaceIdBtn) {
         DOM.skipFaceIdBtn.addEventListener('click', () => {
             sessionStorage.setItem('faceid_prompt_dismissed', '1');
+            clearReenrollNotice();
             if (DOM.faceIdSetupModal) DOM.faceIdSetupModal.classList.remove('active');
             pendingFaceIdEnrollment = null;
         });

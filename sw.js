@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finance-app-v55';
+const CACHE_NAME = 'finance-app-v56';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,10 @@ const ASSETS = [
   './js/translations.js',
   './js/demo_data.js',
   './js/faceid.js',
+  './vendor/supabase-js-2.119.2/supabase.js',
+  './vendor/chart.js-4.6.2/chart.umd.min.js',
+  './vendor/phosphor-icons-2.1.2/regular/style.css',
+  './vendor/phosphor-icons-2.1.2/regular/Phosphor.woff2',
   './manifest.json',
   './icon.png'
 ];
@@ -38,19 +42,28 @@ self.addEventListener('activate', event => {
 });
 
 // Fetch event (Network First, fallback to cache)
+// Solo i file statici dell'app (stessa origine, GET): le chiamate a Supabase
+// (dati, login, passkey) non passano mai dalla cache.
 self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) {
+    return;
+  }
+
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then(networkResponse => {
         // Se la rete funziona, aggiorniamo la cache con la nuova versione
-        return caches.open(CACHE_NAME).then(cache => {
-          cache.put(event.request, networkResponse.clone());
-          return networkResponse;
-        });
+        if (networkResponse.ok) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
+        return networkResponse;
       })
       .catch(() => {
         // Se non c'è rete (offline), usiamo la cache
-        return caches.match(event.request);
+        return caches.match(request, { ignoreSearch: true });
       })
   );
 });
