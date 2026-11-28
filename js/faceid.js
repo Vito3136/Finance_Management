@@ -236,12 +236,13 @@ export async function signInWithFaceId(auth) {
 
     if (error) {
         if (error.code === 'webauthn_credential_not_found' && typeof PublicKeyCredential.signalUnknownCredential === 'function') {
-            // La passkey è stata eliminata sul server: chiedi a iOS di rimuoverla dal portachiavi.
+            // Passkey sconosciuta al server (es. creata dalla vecchia versione di Face ID
+            // o eliminata dal menu): chiedi a iOS di rimuoverla dal portachiavi.
+            // L'indizio locale resta: potrebbe esistere un'altra passkey valida.
             PublicKeyCredential.signalUnknownCredential({
                 rpId: prepared.publicKey.rpId || location.hostname,
                 credentialId: credential.id
             }).catch(() => {});
-            setFaceIdHint(false);
         }
         prepareFaceIdSignIn(auth).catch(() => {});
         throw error;

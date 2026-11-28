@@ -386,12 +386,12 @@ const state = {
 When releasing updates:
 1. Increment the query parameter version across scripts and stylesheets in `index.html`:
    ```html
-   <link rel="stylesheet" href="./css/style.css?v=56">
-   <script src="./js/main.js?v=56" type="module"></script>
+   <link rel="stylesheet" href="./css/style.css?v=57">
+   <script src="./js/main.js?v=57" type="module"></script>
    ```
 2. Increment the cache identifier in `sw.js`:
    ```javascript
-   const CACHE_NAME = 'finance-app-v56';
+   const CACHE_NAME = 'finance-app-v57';
    ```
 3. Commit and push changes to `main`. The service worker will automatically fetch the new version, purge old cache stores on activate, and claim clients.
 
@@ -442,7 +442,7 @@ sequenceDiagram
 - **Login button** is shown when the device has a platform authenticator and `faceid_hint` is set.
 - **Post-login prompt** (`#faceid-setup-modal`) appears after a password login when the server reports **no passkey** for the account (and the user has not tapped "Non ora" in this session). After the migration it shows the re-enrolment text (`faceid_modal_desc_reenroll`).
 - **Menu toggle** reflects the server state. Enabling it registers a passkey (no password prompt). Disabling it deletes **all** passkeys of the account on the server.
-- If sign-in returns `webauthn_credential_not_found`, the app calls `PublicKeyCredential.signalUnknownCredential()` (where supported) so iOS removes the orphaned passkey, and hides the button.
+- If sign-in returns `webauthn_credential_not_found`, the app calls `PublicKeyCredential.signalUnknownCredential()` (where supported) so iOS removes the orphaned passkey (e.g. one created by the legacy implementation). The button stays visible because another valid passkey may exist.
 - Passkey sign-in is exempt from the password lockout (section 6.5), as before.
 
 ### 10.3. Supabase configuration (Dashboard → Authentication → Passkeys)

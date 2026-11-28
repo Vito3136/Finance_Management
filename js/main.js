@@ -1292,8 +1292,7 @@ function setupEventListeners() {
 
                 const code = err && err.code;
                 if (code === 'webauthn_credential_not_found') {
-                    // Passkey non più valida sul server: nascondi il pulsante
-                    await updateFaceIdUI();
+                    // Passkey non valida (iOS la rimuove dal portachiavi): si può riprovare con l'altra
                     DOM.loginError.textContent = t('alert_faceid_not_found');
                     DOM.loginError.style.display = 'block';
                 } else if (code === 'webauthn_challenge_expired') {
