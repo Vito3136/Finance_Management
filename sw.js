@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finance-app-v57';
+const CACHE_NAME = 'finance-app-v58';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   './js/translations.js',
   './js/demo_data.js',
   './js/faceid.js',
+  './js/access_history.js',
   './vendor/supabase-js-2.119.2/supabase.js',
   './vendor/chart.js-4.6.2/chart.umd.min.js',
   './vendor/phosphor-icons-2.1.2/regular/style.css',

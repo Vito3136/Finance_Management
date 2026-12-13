@@ -226,6 +226,20 @@ export function getInitialDemoData() {
     };
 }
 
+/** Cronologia accessi di esempio (stesso formato di get_access_history()) */
+export function getDemoAccessHistory() {
+    const ago = hours => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+    const entry = fields => ({ kind: 'success', method: 'password', is_current: false, is_active: false, is_locked: false, ...fields });
+    return [
+        entry({ created_at: ago(0.1), method: 'passkey', ip: '192.0.2.10', user_agent: iphone, is_current: true, is_active: true }),
+        entry({ created_at: ago(20), ip: '192.0.2.25', user_agent: mac, is_active: true }),
+        entry({ created_at: ago(20.1), kind: 'failed', ip: '192.0.2.25', user_agent: mac }),
+        entry({ created_at: ago(75), method: 'passkey', ip: '198.51.100.7', user_agent: iphone })
+    ];
+}
+
 export function createDemoQueryBuilder(getStore, table) {
     const store = getStore();
     if (!store[table]) {

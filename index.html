@@ -19,7 +19,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="icon.png">
 
-    <link rel="stylesheet" href="./css/style.css?v=57">
+    <link rel="stylesheet" href="./css/style.css?v=58">
 
     <!-- Librerie copiate nel repository con versione esatta (vedi vendor/README.md) -->
     <!-- Phosphor Icons 2.1.2 (peso regular) -->
@@ -477,6 +477,20 @@
         </div>
     </div>
 
+    <!-- Access History Modal -->
+    <div id="access-history-modal" class="custom-modal">
+        <div class="custom-modal-content form-modal" style="max-height: 85vh; display: flex; flex-direction: column;">
+            <div class="modal-header">
+                <h3 data-i18n="menu_access_history">Cronologia accessi</h3>
+                <button type="button" id="close-access-history-modal" class="icon-btn close-btn">
+                    <i class="ph ph-x"></i>
+                </button>
+            </div>
+            <p class="access-intro" data-i18n="access_intro">Accessi riusciti e tentativi falliti. Se non riconosci un accesso, cambia subito la password.</p>
+            <div id="access-history-list" class="access-history-list"></div>
+        </div>
+    </div>
+
     <!-- Top Navigation Bar -->
     <nav class="top-bar">
         <button id="menu-btn" class="icon-btn" aria-label="Menu">
@@ -586,6 +600,14 @@
                     <span class="toggle-slider"></span>
                 </label>
             </div>
+
+            <button type="button" id="menu-access-history-btn" class="menu-item" style="width: 100%; border: none; background: transparent; text-align: left; cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
+                <div style="display: flex; align-items: center; gap: 12px; color: var(--text-secondary);">
+                    <i class="ph ph-clock-counter-clockwise"></i>
+                    <span data-i18n="menu_access_history">Cronologia accessi</span>
+                </div>
+                <i class="ph ph-caret-right" style="color: var(--text-secondary); font-size: 14px;"></i>
+            </button>
 
             <!-- Expense-specific items -->
             <div id="expense-extra-menu-group">
@@ -1024,7 +1046,7 @@
         </div>
     </main>
 
-    <script src="./js/main.js?v=57" type="module"></script>
+    <script src="./js/main.js?v=58" type="module"></script>
 </body>
 
 </html>

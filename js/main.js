@@ -1,5 +1,6 @@
 import { translations } from './translations.js';
-import { getInitialDemoData, createDemoQueryBuilder } from './demo_data.js';
+import { getInitialDemoData, createDemoQueryBuilder, getDemoAccessHistory } from './demo_data.js';
+import { showAccessHistory } from './access_history.js';
 import {
     isFaceIdAvailable, hasFaceIdHint, migrateLegacyFaceId, needsReenrollNotice, clearReenrollNotice,
     syncFaceIdStatus, prepareFaceIdSignIn, signInWithFaceId,
@@ -561,12 +562,14 @@ async function sendFailedLoginAlertEmail(attemptedEmail, failedCount, isLocked) 
 
         // 2. Registra anche nella tabella security_logs su Supabase (se creata)
         try {
-            await rawSupabase.from('security_logs').insert([{
+            // supabase-js non lancia eccezioni: l'errore va controllato nel risultato
+            const { error: logError } = await rawSupabase.from('security_logs').insert([{
                 attempted_email: attemptedEmail || '',
                 failed_count: failedCount,
                 is_locked: isLocked,
                 user_agent: navigator.userAgent
             }]);
+            if (logError) console.warn("DB security log notice:", logError);
         } catch (dbErr) {
             console.warn("DB security log notice:", dbErr);
         }
@@ -1803,6 +1806,30 @@ function setupEventListeners() {
                 }
             });
         }
+    }
+
+    // Access History Modal Logic
+    const accessHistoryBtn = document.getElementById('menu-access-history-btn');
+    const accessHistoryModal = document.getElementById('access-history-modal');
+    const accessHistoryList = document.getElementById('access-history-list');
+    if (accessHistoryBtn && accessHistoryModal && accessHistoryList) {
+        accessHistoryBtn.addEventListener('click', () => {
+            if (navigator.vibrate) navigator.vibrate(50);
+            toggleMenu(); // close side menu
+            accessHistoryModal.classList.add('active');
+            showAccessHistory(
+                accessHistoryList,
+                async () => state.isDemo
+                    ? { data: getDemoAccessHistory(), error: null }
+                    : rawSupabase.rpc('get_access_history'),
+                t,
+                state.currentLanguage === 'en' ? 'en-US' : 'it-IT'
+            );
+        });
+
+        document.getElementById('close-access-history-modal').addEventListener('click', () => {
+            accessHistoryModal.classList.remove('active');
+        });
     }
 
     // Statistics Tab Switcher (Contatori / Grafici)

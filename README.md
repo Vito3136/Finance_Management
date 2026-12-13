@@ -59,6 +59,7 @@ Finance_Management/
 ├── js/
 │   ├── main.js                          # Core application logic, event orchestrator, state management
 │   ├── faceid.js                        # Face ID via Supabase passkeys (WebAuthn ceremonies, no stored secrets)
+│   ├── access_history.js                # Sign-in history modal (rendering and device labels)
 │   ├── translations.js                  # Internationalization dictionary (Italian & English)
 │   └── demo_data.js                     # Mock fixtures and in-memory Supabase Query Builder
 ├── vendor/                              # Pinned third-party libraries served same-origin (see vendor/README.md)
@@ -70,6 +71,7 @@ Finance_Management/
     ├── movement_suggestions.sql         # DDL & RLS policy for investment movement suggestions
     ├── ral_history.sql                  # DDL & RLS policy for gross salary increases history
     ├── security_logs.sql                # DDL & RLS policy for intrusion/lockout tracking
+    ├── access_logs.sql                  # Sign-in history: trigger on Supabase Auth, get_access_history() RPC
     ├── security_checks.sql              # Read-only RLS / access audit queries + global logout statement
     └── functions/
         └── security-alert/
@@ -280,7 +282,8 @@ erDiagram
 | `investment_movements` | Brokerage movements (trading fees, dividends) | `amount`, `date`, `description`, `is_highlighted` | `auth.uid() = user_id` |
 | `movement_suggestions` | Quick-fill chip options for movement descriptions | `text` | `auth.uid() = user_id` |
 | `ral_history` | Career gross annual salary progression | `effective_date`, `amount`, `note` | `auth.uid() = user_id` |
-| `security_logs` | Audit trail for failed password attempts | `attempted_email`, `failed_count`, `is_locked`, `user_agent` | `anon` insert, `auth` read |
+| `security_logs` | Audit trail for failed password attempts | `attempted_email`, `failed_count`, `is_locked`, `user_agent`, `ip` | `anon` insert, read via `get_access_history()` |
+| `access_logs` | Successful sign-ins (written by a database trigger) | `session_id`, `method`, `ip`, `user_agent` | No direct access, read via `get_access_history()` |
 
 ---
 
@@ -386,12 +389,12 @@ const state = {
 When releasing updates:
 1. Increment the query parameter version across scripts and stylesheets in `index.html`:
    ```html
-   <link rel="stylesheet" href="./css/style.css?v=57">
-   <script src="./js/main.js?v=57" type="module"></script>
+   <link rel="stylesheet" href="./css/style.css?v=58">
+   <script src="./js/main.js?v=58" type="module"></script>
    ```
 2. Increment the cache identifier in `sw.js`:
    ```javascript
-   const CACHE_NAME = 'finance-app-v57';
+   const CACHE_NAME = 'finance-app-v58';
    ```
 3. Commit and push changes to `main`. The service worker will automatically fetch the new version, purge old cache stores on activate, and claim clients.
 
@@ -456,3 +459,15 @@ GitHub Pages serves every project of the account from the same origin `https://v
 
 ### 10.5. Content-Security-Policy
 Set via `<meta http-equiv="Content-Security-Policy">` in `index.html` (GitHub Pages cannot set headers): scripts, fonts and styles from `'self'` only (`'unsafe-inline'` allowed for styles because of inline `style=""` attributes), network only to the Supabase project. `frame-ancestors` cannot be set via `<meta>`.
+
+---
+
+## 11. Sign-in History ("Cronologia accessi")
+
+Menu item available in both modes. It lists the latest 100 successful sign-ins and 100 failed attempts with method (Face ID / password), date and time, IP, device, browser and session status.
+
+- **Successful sign-ins** are written by the database: the trigger `log_successful_access` on `auth.mfa_amr_claims` copies method, IP and user agent into `public.access_logs`. Clients can neither write nor read that table. An error in the trigger never blocks the sign-in. Rows survive logout.
+- **Failed attempts** are reported by the app into `public.security_logs`; the server sets IP and time. `anon` may only `INSERT` four columns. These rows are indicative: attempts made outside the app are not recorded, and anyone holding the public key can send fake ones.
+- **Reading** goes only through `get_access_history()`, restricted to `auth.uid()` and, for failed attempts, to the user's own email.
+- **Demo mode** uses `getDemoAccessHistory()` in `js/demo_data.js`.
+- History starts when `supabase/access_logs.sql` is applied; earlier sign-ins cannot be reconstructed.

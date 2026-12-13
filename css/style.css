@@ -1420,3 +1420,82 @@ main {
     font-style: italic;
 }
 
+
+/* Access History */
+.custom-modal-content p.access-intro {
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.access-history-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.access-item {
+    display: flex;
+    gap: 12px;
+    flex-shrink: 0;
+    padding: 12px 14px;
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+}
+
+.access-item-icon {
+    font-size: 22px;
+    color: #34c759;
+}
+
+.access-item-failed .access-item-icon,
+.access-item-failed .access-item-title {
+    color: #ff3b30;
+}
+
+.access-item-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.access-item-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.access-item-line,
+.access-item-details {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.access-item-badge {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.access-item-details {
+    margin-top: 6px;
+}
+
+.access-item-details summary {
+    cursor: pointer;
+}
+
+.custom-modal-content p.access-message {
+    text-align: center;
+    margin: 24px 0;
+}

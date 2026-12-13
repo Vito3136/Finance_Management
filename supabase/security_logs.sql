@@ -24,3 +24,6 @@ CREATE POLICY "Allow authenticated read security logs"
 ON public.security_logs FOR SELECT
 TO authenticated
 USING (true);
+
+-- Dopo questo script esegui access_logs.sql: imposta i permessi di scrittura per anon
+-- e sostituisce la policy di lettura qui sopra.
