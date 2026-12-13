@@ -60,6 +60,9 @@ function renderEntry(entry, t, locale) {
         hour: '2-digit', minute: '2-digit', second: '2-digit'
     })));
     info.appendChild(element('div', 'access-item-line', describeDevice(entry.user_agent) || t('access_unknown_device')));
+    if (failed && entry.attempted_email) {
+        info.appendChild(element('div', 'access-item-line', `${t('access_attempted_email')}: ${entry.attempted_email}`));
+    }
     info.appendChild(element('div', 'access-item-line', `IP: ${entry.ip || t('access_unknown_ip')}`));
 
     let badge = '';

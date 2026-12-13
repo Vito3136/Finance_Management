@@ -897,6 +897,12 @@ main {
     transform: scale(0.98);
 }
 
+/* Con un popup aperto la pagina sottostante non deve scorrere */
+html:has(.custom-modal.active),
+html:has(.custom-modal.active) body {
+    overflow: hidden;
+}
+
 /* Custom Modal */
 .custom-modal {
     position: fixed;
@@ -1428,6 +1434,7 @@ main {
 }
 
 .access-history-list {
+    overscroll-behavior: contain;
     flex: 1;
     min-height: 0;
     overflow-y: auto;

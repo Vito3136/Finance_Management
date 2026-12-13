@@ -76,7 +76,7 @@ REVOKE ALL ON public.security_logs FROM PUBLIC, anon, authenticated;
 GRANT INSERT (attempted_email, failed_count, is_locked, user_agent)
     ON public.security_logs TO anon;
 
--- La lettura passa da get_access_history(), limitata alla propria email
+-- La lettura passa da get_access_history()
 DROP POLICY IF EXISTS "Allow authenticated read security logs" ON public.security_logs;
 
 CREATE OR REPLACE FUNCTION private.stamp_security_log()
@@ -106,9 +106,12 @@ CREATE TRIGGER stamp_security_log
     FOR EACH ROW EXECUTE FUNCTION private.stamp_security_log();
 
 -- ---------------------------------------------------------------------
--- 3. Lettura dall'app: solo i dati dell'utente autenticato
+-- 3. Lettura dall'app: solo i dati dell'utente autenticato.
+--    I tentativi falliti con un'altra email si vedono solo finché l'app ha un
+--    unico utente: con più utenti ognuno vede soltanto quelli sulla propria email.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.get_access_history()
+DROP FUNCTION IF EXISTS public.get_access_history();
+CREATE FUNCTION public.get_access_history()
 RETURNS TABLE (
     kind TEXT,            -- 'success' | 'failed'
     created_at TIMESTAMPTZ,
@@ -117,7 +120,8 @@ RETURNS TABLE (
     user_agent TEXT,
     is_current BOOLEAN,   -- sessione da cui si sta leggendo
     is_active BOOLEAN,    -- sessione ancora aperta
-    is_locked BOOLEAN     -- tentativo che ha attivato il blocco
+    is_locked BOOLEAN,    -- tentativo che ha attivato il blocco
+    attempted_email TEXT  -- email digitata (solo tentativi falliti)
 )
 LANGUAGE sql
 STABLE
@@ -128,16 +132,18 @@ AS $$
             l.session_id::text = coalesce(auth.jwt() ->> 'session_id', ''),
             EXISTS (SELECT 1 FROM auth.sessions s
                     WHERE s.id = l.session_id AND (s.not_after IS NULL OR s.not_after > now())),
-            false
+            false, NULL
      FROM public.access_logs l
      WHERE l.user_id = auth.uid()
      ORDER BY l.created_at DESC
      LIMIT 100)
     UNION ALL
     (SELECT 'failed', f.created_at, 'password', f.ip, f.user_agent,
-            false, false, coalesce(f.is_locked, false)
+            false, false, coalesce(f.is_locked, false), f.attempted_email
      FROM public.security_logs f
-     JOIN auth.users u ON u.id = auth.uid() AND lower(u.email) = lower(trim(f.attempted_email))
+     JOIN auth.users u ON u.id = auth.uid()
+     WHERE lower(u.email) = lower(trim(f.attempted_email))
+        OR (SELECT count(*) FROM auth.users) = 1
      ORDER BY f.created_at DESC
      LIMIT 100)
     ORDER BY 2 DESC;

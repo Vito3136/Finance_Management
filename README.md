@@ -389,12 +389,12 @@ const state = {
 When releasing updates:
 1. Increment the query parameter version across scripts and stylesheets in `index.html`:
    ```html
-   <link rel="stylesheet" href="./css/style.css?v=58">
-   <script src="./js/main.js?v=58" type="module"></script>
+   <link rel="stylesheet" href="./css/style.css?v=59">
+   <script src="./js/main.js?v=59" type="module"></script>
    ```
 2. Increment the cache identifier in `sw.js`:
    ```javascript
-   const CACHE_NAME = 'finance-app-v58';
+   const CACHE_NAME = 'finance-app-v59';
    ```
 3. Commit and push changes to `main`. The service worker will automatically fetch the new version, purge old cache stores on activate, and claim clients.
 
@@ -468,6 +468,6 @@ Menu item available in both modes. It lists the latest 100 successful sign-ins a
 
 - **Successful sign-ins** are written by the database: the trigger `log_successful_access` on `auth.mfa_amr_claims` copies method, IP and user agent into `public.access_logs`. Clients can neither write nor read that table. An error in the trigger never blocks the sign-in. Rows survive logout.
 - **Failed attempts** are reported by the app into `public.security_logs`; the server sets IP and time. `anon` may only `INSERT` four columns. These rows are indicative: attempts made outside the app are not recorded, and anyone holding the public key can send fake ones.
-- **Reading** goes only through `get_access_history()`, restricted to `auth.uid()` and, for failed attempts, to the user's own email.
+- **Reading** goes only through `get_access_history()`, restricted to `auth.uid()`. Failed attempts made with another email are shown only while the project has a single user; with more users, each sees only those on their own email.
 - **Demo mode** uses `getDemoAccessHistory()` in `js/demo_data.js`.
 - History starts when `supabase/access_logs.sql` is applied; earlier sign-ins cannot be reconstructed.

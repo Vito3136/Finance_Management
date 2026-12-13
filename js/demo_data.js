@@ -235,7 +235,7 @@ export function getDemoAccessHistory() {
     return [
         entry({ created_at: ago(0.1), method: 'passkey', ip: '192.0.2.10', user_agent: iphone, is_current: true, is_active: true }),
         entry({ created_at: ago(20), ip: '192.0.2.25', user_agent: mac, is_active: true }),
-        entry({ created_at: ago(20.1), kind: 'failed', ip: '192.0.2.25', user_agent: mac }),
+        entry({ created_at: ago(20.1), kind: 'failed', attempted_email: 'demo@example.com', ip: '192.0.2.25', user_agent: mac }),
         entry({ created_at: ago(75), method: 'passkey', ip: '198.51.100.7', user_agent: iphone })
     ];
 }
